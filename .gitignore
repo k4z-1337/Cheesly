@@ -1,0 +1,30 @@
+# Build outputs
+/target/
+**/target/
+
+# Environment & secrets — NEVER commit real credentials or private keys!
+.env
+.env.*
+!.env.example
+keys/
+*.key
+*.pem
+*.pfx
+*.p12
+
+# Local runtime databases & staged updates
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+dist/
+releases/
+staged/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.log

@@ -1,0 +1,104 @@
+# Cheesly Workspace
+[workspace]
+resolver = "2"
+members = [
+    "crates/cheesly-core",
+    "crates/cheesly-protocol",
+    "crates/cheesly-security",
+    "crates/cheesly-storage",
+    "crates/cheesly-capture",
+    "crates/cheesly-vision",
+    "crates/cheesly-chess-engine",
+    "crates/cheesly-engine",
+    "crates/cheesly-analysis",
+    "crates/cheesly-updater",
+    "crates/cheesly-ui",
+    "crates/cheesly-client",
+    "crates/cheesly-server",
+    "xtask",
+    "tests",
+]
+
+[workspace.package]
+version = "1.2.5"
+edition = "2021"
+license = "Proprietary"
+authors = ["Cheesly Contributors"]
+rust-version = "1.80"
+
+[workspace.dependencies]
+# Async & runtime
+tokio = { version = "1.43", features = ["full"] }
+futures-util = "0.3"
+async-trait = "0.1"
+
+# Serialization & data
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.11", features = ["v4", "serde"] }
+semver = { version = "1.0", features = ["serde"] }
+thiserror = "2.0"
+anyhow = "1.0"
+base64 = "0.22"
+hex = "0.4"
+url = { version = "2.5", features = ["serde"] }
+
+# Security & crypto
+ed25519-dalek = { version = "2.1", features = ["rand_core", "pkcs8"] }
+sha2 = "0.10"
+rand = "0.8"
+argon2 = "0.5"
+jsonwebtoken = "9.3"
+subtle = "2.6"
+zeroize = "1.8"
+
+# Logging & config
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json", "fmt"] }
+dotenvy = "0.15"
+clap = { version = "4.5", features = ["derive"] }
+
+# HTTP & WebSocket
+axum = { version = "0.7", features = ["ws", "macros", "multipart"] }
+tower = { version = "0.5", features = ["limit", "timeout"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "limit", "set-header", "compression-gzip"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", features = ["ring"] }
+
+# Database & caching
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono", "macros", "migrate"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+lru = "0.12"
+dashmap = "6.1"
+parking_lot = "0.12"
+
+# System & archive
+sysinfo = "0.33"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+tempfile = "3.14"
+directories = "5.0"
+
+# UI & Vision
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow", "persistence"] }
+egui = "0.29"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+# Internal crates
+cheesly-core = { path = "crates/cheesly-core" }
+cheesly-protocol = { path = "crates/cheesly-protocol" }
+cheesly-security = { path = "crates/cheesly-security" }
+cheesly-storage = { path = "crates/cheesly-storage" }
+cheesly-capture = { path = "crates/cheesly-capture" }
+cheesly-vision = { path = "crates/cheesly-vision" }
+cheesly-engine = { path = "crates/cheesly-engine" }
+cheesly-analysis = { path = "crates/cheesly-analysis" }
+cheesly-updater = { path = "crates/cheesly-updater" }
+cheesly-ui = { path = "crates/cheesly-ui" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

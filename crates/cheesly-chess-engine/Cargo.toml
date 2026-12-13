@@ -1,0 +1,17 @@
+[package]
+name = "cheesly-chess-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Custom Rust UCI chess engine (bitboards, magic sliding attacks, PVS, lock-free TT, tapered PeSTO eval, MultiPV, Lazy SMP)"
+
+[lib]
+name = "cheesly_chess_engine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cheesly-uci"
+path = "src/main.rs"
+
+[dependencies]

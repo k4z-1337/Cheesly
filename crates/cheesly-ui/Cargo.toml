@@ -1,0 +1,25 @@
+[package]
+name = "cheesly-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cheesly-core.workspace = true
+cheesly-protocol.workspace = true
+cheesly-storage.workspace = true
+cheesly-capture.workspace = true
+cheesly-vision.workspace = true
+cheesly-analysis.workspace = true
+cheesly-updater.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+eframe.workspace = true
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+semver.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true

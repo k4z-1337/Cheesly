@@ -1,0 +1,31 @@
+[package]
+name = "cheesly-updater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "cheesly-updater"
+path = "src/bin/cheesly-updater.rs"
+
+[dependencies]
+cheesly-core.workspace = true
+cheesly-protocol.workspace = true
+cheesly-security.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+semver.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+clap.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+] }
