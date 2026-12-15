@@ -814,7 +814,7 @@ impl CheeslyApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.hyperlink_to(
                     RichText::new("Releases").small(),
-                    "https://github.com/mclol0/Cheesly/releases",
+                    "https://github.com/k4z-1337/Cheesly/releases",
                 );
             });
         });
