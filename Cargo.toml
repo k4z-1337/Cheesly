@@ -20,7 +20,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.2.5"
+version = "1.3.0"
 edition = "2021"
 license = "Proprietary"
 authors = ["Cheesly Contributors"]
@@ -92,6 +92,7 @@ cheesly-security = { path = "crates/cheesly-security" }
 cheesly-storage = { path = "crates/cheesly-storage" }
 cheesly-capture = { path = "crates/cheesly-capture" }
 cheesly-vision = { path = "crates/cheesly-vision" }
+cheesly-chess-engine = { path = "crates/cheesly-chess-engine" }
 cheesly-engine = { path = "crates/cheesly-engine" }
 cheesly-analysis = { path = "crates/cheesly-analysis" }
 cheesly-updater = { path = "crates/cheesly-updater" }

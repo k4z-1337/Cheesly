@@ -1,3 +1,6 @@
+pub mod local;
+pub use local::{parse_local_uci_info, LocalAnalysisEngine};
+
 use cheesly_core::Color;
 use cheesly_protocol::{AnalysisLine, ClientMessage, ServerMessage};
 use chrono::Utc;
@@ -16,6 +19,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConnectionState {
+    LocalReady { threads: usize, hash_mb: usize },
     Disconnected(String),
     Connecting,
     Reconnecting { attempt: u32, next_retry_ms: u64 },
@@ -48,8 +52,7 @@ impl AnalysisParams {
     }
 }
 
-/// Snapshot of live remote Cheesly Engine analysis state consumed by the desktop UI.
-/// Strictly remote-only: never falls back to any local chess engine.
+/// Snapshot of live Cheesly Engine analysis state consumed by the desktop UI.
 #[derive(Debug, Clone)]
 pub struct LiveAnalysisSnapshot {
     pub connection: ConnectionState,

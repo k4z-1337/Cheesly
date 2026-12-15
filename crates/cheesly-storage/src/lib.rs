@@ -40,6 +40,10 @@ pub struct UserPreferences {
     pub show_wdl: bool,
     #[serde(default = "default_preferred_engine")]
     pub preferred_engine: String,
+    #[serde(default = "default_engine_threads")]
+    pub engine_threads: u8,
+    #[serde(default = "default_engine_hash_mb")]
+    pub engine_hash_mb: u16,
     pub release_channel: ReleaseChannel,
     pub auto_check_updates: bool,
     pub auto_download_updates: bool,
@@ -50,6 +54,17 @@ pub struct UserPreferences {
 
 fn default_preferred_engine() -> String {
     "cheesly".to_string()
+}
+
+pub fn default_engine_threads() -> u8 {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    (cores / 2).clamp(2, 4) as u8
+}
+
+pub fn default_engine_hash_mb() -> u16 {
+    128
 }
 
 fn default_true() -> bool {
@@ -73,9 +88,11 @@ impl Default for UserPreferences {
             arrow_default_migrated: true,
             show_wdl: true,
             preferred_engine: default_preferred_engine(),
+            engine_threads: default_engine_threads(),
+            engine_hash_mb: default_engine_hash_mb(),
             release_channel: ReleaseChannel::Stable,
-            auto_check_updates: true,
-            auto_download_updates: true,
+            auto_check_updates: false,
+            auto_download_updates: false,
             install_updates_on_restart: true,
             require_authenticode: false,
             accepted_permitted_use: false,

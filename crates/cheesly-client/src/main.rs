@@ -1,4 +1,5 @@
-use cheesly_core::{PublicClientConfig, APP_NAME, APP_VERSION};
+use cheesly_analysis::{AnalysisParams, LocalAnalysisEngine};
+use cheesly_core::{Color, PublicClientConfig, APP_NAME, APP_VERSION};
 use cheesly_storage::LocalStore;
 use cheesly_ui::CheeslyApp;
 use cheesly_updater::write_startup_handshake_ack;
@@ -154,13 +155,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if args.headless_verify {
-        info!(
-            app = APP_NAME,
-            version = APP_VERSION,
-            api = %public_config.api_base_url,
-            "Headless startup verification succeeded"
+        // Verify local in-process Cheesly Engine 4.0 starts, solves Mate-in-1 (Qxf7# = h5f7), and shuts down cleanly!
+        let local_engine = LocalAnalysisEngine::start(2, 32);
+        let test_fen = "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4";
+        local_engine.request_analysis(
+            AnalysisParams {
+                fen: test_fen.into(),
+                player_color: Color::White,
+                depth: 6,
+                multipv: 3,
+                time_limit_ms: Some(2000),
+                infinite: false,
+                engine: Some("cheesly".into()),
+            },
+            true,
         );
-        return Ok(());
+        let start = std::time::Instant::now();
+        let mut verified_best = None;
+        let mut verified_lines = 0usize;
+        while start.elapsed() < std::time::Duration::from_secs(10) {
+            let snap = local_engine.snapshot();
+            if snap.active_fen.as_deref() == Some(test_fen) && !snap.analyzing {
+                verified_lines = snap.lines.len();
+                verified_best = snap.lines.get(&1).map(|l| (l.best_move.clone(), l.mate));
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        local_engine.shutdown();
+        match verified_best {
+            Some((ref bm, Some(1))) if bm == "h5f7" && verified_lines >= 1 => {
+                info!(
+                    app = APP_NAME,
+                    version = APP_VERSION,
+                    mode = "local",
+                    best_move = %bm,
+                    multipv_lines = verified_lines,
+                    elapsed_ms = start.elapsed().as_millis() as u64,
+                    "Headless startup & local Cheesly Engine verification succeeded"
+                );
+                return Ok(());
+            }
+            other => {
+                return Err(format!(
+                    "Local engine headless verification failed (expected h5f7 +M1, got {other:?}, lines={verified_lines})"
+                )
+                .into());
+            }
+        }
     }
 
     let rt = tokio::runtime::Builder::new_multi_thread()

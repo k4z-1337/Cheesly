@@ -1,5 +1,5 @@
 use cheesly_analysis::{
-    AnalysisParams, ConnectionState, LiveAnalysisSnapshot, RemoteAnalysisClient,
+    AnalysisParams, ConnectionState, LiveAnalysisSnapshot, LocalAnalysisEngine,
 };
 use cheesly_capture::{
     capture_region, get_cursor_pos, ArrowPhase, BoardOverlay, CaptureRect, OverlayArrow,
@@ -10,7 +10,7 @@ use cheesly_core::{
 };
 use cheesly_protocol::{AnalysisLine, SignedUpdateManifest, WdlScore};
 use cheesly_storage::{
-    AuthSession, CalibrationProfile, CustomTheme, LocalStore, UpdateStateRecord, UserPreferences,
+    CalibrationProfile, CustomTheme, LocalStore, UpdateStateRecord, UserPreferences,
 };
 use cheesly_updater::{consume_rollback_notice, UpdateConfig, UpdateManager, UpdateProgress};
 use cheesly_vision::{
@@ -21,12 +21,10 @@ use chrono::Utc;
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use parking_lot::{Mutex, RwLock};
 use semver::Version;
-use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct MoveHistoryEntry {
@@ -52,17 +50,6 @@ struct VisionSharedState {
     learned_templates_to_save: Option<(CaptureRect, VisionTemplateSet)>,
 }
 
-#[derive(Serialize)]
-struct DeviceSessionReq {
-    device_id: String,
-    client_version: String,
-}
-
-#[derive(Deserialize)]
-struct DeviceSessionResp {
-    access_token: String,
-}
-
 pub struct CheeslyApp {
     rt: tokio::runtime::Handle,
     public_config: PublicClientConfig,
@@ -71,8 +58,8 @@ pub struct CheeslyApp {
     theme: CustomTheme,
     update_state: UpdateStateRecord,
 
-    // Remote Cheesly Engine WS client (strictly remote-only, never bundles or falls back to a local engine)
-    analysis: RemoteAnalysisClient,
+    // Local in-process Cheesly Engine 4.0 (100% offline, zero remote server required)
+    analysis: LocalAnalysisEngine,
 
     // Player color & live screen watcher state (strictly local RAM)
     player_color: Color,
@@ -90,7 +77,6 @@ pub struct CheeslyApp {
     board_white_at_bottom: bool,
     last_move_seen: Option<String>,
     last_processed_gen: u64,
-    last_auth_rebootstrap: Option<Instant>,
     last_win_chance_pct: Option<f32>,
 
     // On-board click-through arrow overlay (excluded from BitBlt capture via WDA_EXCLUDEFROMCAPTURE)
@@ -148,10 +134,10 @@ impl CheeslyApp {
             let _ = store.save_update_state(&update_state);
         }
 
-        let saved_session = store.load_auth_session().unwrap_or(None);
-        let initial_token = saved_session.as_ref().map(|s| s.access_token.clone());
-        let analysis =
-            RemoteAnalysisClient::start(public_config.websocket_url.clone(), initial_token, &rt);
+        let analysis = LocalAnalysisEngine::start(
+            prefs.engine_threads as usize,
+            prefs.engine_hash_mb as usize,
+        );
 
         let start_board = Board::starting_position();
         let recognizer = Arc::new(Mutex::new(BoardRecognizer::new()));
@@ -168,7 +154,7 @@ impl CheeslyApp {
             source_label: None,
             player_color: Color::White,
             board_white_at_bottom: true,
-            // MUST start as None so the very first detected board ALWAYS triggers remote Cheesly Engine!
+            // MUST start as None so the very first detected board ALWAYS triggers local Cheesly Engine!
             last_fen: None,
             last_board: start_board.clone(),
             last_move_uci: None,
@@ -200,7 +186,6 @@ impl CheeslyApp {
             board_white_at_bottom: true,
             last_move_seen: None,
             last_processed_gen: 0,
-            last_auth_rebootstrap: None,
             last_win_chance_pct: None,
             board_overlay: BoardOverlay::new(),
             anim_epoch: Instant::now(),
@@ -220,68 +205,11 @@ impl CheeslyApp {
             toast: None,
         };
 
-        let needs_fresh_session = match &saved_session {
-            None => true,
-            Some(sess) => (Utc::now() - sess.saved_at).num_hours() >= 12,
-        };
-        if needs_fresh_session {
-            app.bootstrap_device_session(saved_session);
-        }
         if app.prefs.auto_check_updates {
             app.trigger_update_check(app.prefs.auto_download_updates);
         }
 
         app
-    }
-
-    fn bootstrap_device_session(&self, existing: Option<AuthSession>) {
-        let device_id = existing
-            .as_ref()
-            .map(|s| s.user_id.clone())
-            .filter(|id| Uuid::parse_str(id).is_ok())
-            .unwrap_or_else(|| Uuid::new_v4().to_string());
-        let api_base = self.public_config.api_base_url.clone();
-        let store = self.store.clone();
-        let analysis = self.analysis.clone();
-
-        self.rt.spawn(async move {
-            let client = reqwest::Client::builder()
-                .user_agent(format!("Cheesly-Client/{APP_VERSION}"))
-                .timeout(Duration::from_secs(15))
-                .build()
-                .unwrap_or_else(|_| reqwest::Client::new());
-            let url = format!("{api_base}/api/v1/auth/device");
-            for attempt in 0..5u32 {
-                if attempt > 0 {
-                    tokio::time::sleep(Duration::from_secs(1u64 << attempt.min(3))).await;
-                }
-                if let Ok(resp) = client
-                    .post(&url)
-                    .json(&DeviceSessionReq {
-                        device_id: device_id.clone(),
-                        client_version: APP_VERSION.to_string(),
-                    })
-                    .send()
-                    .await
-                {
-                    if resp.status().is_success() {
-                        if let Ok(data) = resp.json::<DeviceSessionResp>().await {
-                            let sess = AuthSession {
-                                access_token: data.access_token.clone(),
-                                user_id: device_id,
-                                email: "desktop-client".into(),
-                                display_name: "Cheesly Desktop".into(),
-                                role: "desktop_client".into(),
-                                saved_at: Utc::now(),
-                            };
-                            let _ = store.save_auth_session(&sess);
-                            analysis.set_auth_token(Some(data.access_token));
-                            return;
-                        }
-                    }
-                }
-            }
-        });
     }
 
     fn flip_turn_synced(&mut self) {
@@ -930,6 +858,50 @@ impl CheeslyApp {
                 self.save_prefs();
             }
         });
+        ui.horizontal(|ui| {
+            ui.label("Think ms:");
+            if ui
+                .add(
+                    egui::Slider::new(&mut self.prefs.default_time_limit_ms, 500..=10_000)
+                        .step_by(250.0),
+                )
+                .changed()
+            {
+                self.save_prefs();
+            }
+        });
+        let max_threads = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 16) as u8)
+            .unwrap_or(4);
+        ui.horizontal(|ui| {
+            ui.label("Threads:");
+            if ui
+                .add(egui::Slider::new(
+                    &mut self.prefs.engine_threads,
+                    1..=max_threads,
+                ))
+                .changed()
+            {
+                self.save_prefs();
+                self.analysis.configure(
+                    self.prefs.engine_threads as usize,
+                    self.prefs.engine_hash_mb as usize,
+                );
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Hash MB:");
+            if ui
+                .add(egui::Slider::new(&mut self.prefs.engine_hash_mb, 32..=512).step_by(32.0))
+                .changed()
+            {
+                self.save_prefs();
+                self.analysis.configure(
+                    self.prefs.engine_threads as usize,
+                    self.prefs.engine_hash_mb as usize,
+                );
+            }
+        });
         if ui
             .checkbox(
                 &mut self.prefs.show_board_overlay,
@@ -1041,6 +1013,16 @@ impl CheeslyApp {
                 self.trigger_update_check(true);
             }
         });
+        if ui
+            .checkbox(
+                &mut self.prefs.auto_check_updates,
+                "Auto-check updates on startup",
+            )
+            .changed()
+        {
+            self.prefs.auto_download_updates = self.prefs.auto_check_updates;
+            self.save_prefs();
+        }
 
         match &prog {
             UpdateProgress::Checking => {
@@ -1219,17 +1201,6 @@ impl eframe::App for CheeslyApp {
         }
 
         let snap = self.analysis.snapshot();
-        // Auto-heal expired or invalid desktop device session if remote WS ever reports AuthFailed!
-        if matches!(snap.connection, ConnectionState::AuthFailed(_)) {
-            let can_retry = self
-                .last_auth_rebootstrap
-                .map(|t| t.elapsed() >= Duration::from_secs(10))
-                .unwrap_or(true);
-            if can_retry {
-                self.last_auth_rebootstrap = Some(Instant::now());
-                self.bootstrap_device_session(None);
-            }
-        }
         // Use smooth ~30 FPS repaint while animating Thinking shimmer, lock-in flash, or mini-board;
         // relax to 120ms when settled/idle to keep desktop CPU usage minimal!
         let lock_in_animating = self
@@ -1259,23 +1230,36 @@ impl eframe::App for CheeslyApp {
                         .color(Color32::GRAY),
                 );
 
-                let (dot_col, conn_lbl) = match &snap.connection {
+                let (dot_col, conn_lbl, conn_tip) = match &snap.connection {
+                    ConnectionState::LocalReady { threads, hash_mb } => (
+                        Color32::from_rgb(74, 222, 128),
+                        "Local".into(),
+                        format!(
+                            "Local Cheesly Engine 4.0 ({threads}T, {hash_mb} MB hash) — 100% offline"
+                        ),
+                    ),
                     ConnectionState::Connected => (
                         Color32::from_rgb(74, 222, 128),
                         snap.latency_ms
                             .map(|ms| format!("{ms}ms"))
                             .unwrap_or_else(|| "Live".into()),
+                        "Connected to analysis server".into(),
                     ),
-                    ConnectionState::Connecting | ConnectionState::Reconnecting { .. } => {
-                        (Color32::from_rgb(250, 204, 21), "Sync".into())
-                    }
-                    ConnectionState::Disconnected(_) | ConnectionState::AuthFailed(_) => {
-                        (Color32::from_rgb(248, 113, 113), "Off".into())
-                    }
+                    ConnectionState::Connecting | ConnectionState::Reconnecting { .. } => (
+                        Color32::from_rgb(250, 204, 21),
+                        "Sync".into(),
+                        "Syncing engine...".into(),
+                    ),
+                    ConnectionState::Disconnected(r) | ConnectionState::AuthFailed(r) => (
+                        Color32::from_rgb(248, 113, 113),
+                        "Off".into(),
+                        r.clone(),
+                    ),
                 };
                 let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                 ui.painter().circle_filled(dot_rect.center(), 4.0, dot_col);
-                ui.label(RichText::new(conn_lbl).small().color(Color32::LIGHT_GRAY));
+                ui.label(RichText::new(conn_lbl).small().color(Color32::LIGHT_GRAY))
+                    .on_hover_text(conn_tip);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.selectable_label(self.show_settings, "Menu").clicked() {
@@ -1939,20 +1923,6 @@ impl eframe::App for CheeslyApp {
                                         .small()
                                         .color(Color32::GRAY),
                                     );
-                                }
-                            });
-                        } else if let ConnectionState::Disconnected(ref reason)
-                        | ConnectionState::AuthFailed(ref reason) = snap.connection
-                        {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(
-                                    RichText::new(format!("Offline: {reason}"))
-                                        .small()
-                                        .color(Color32::from_rgb(248, 113, 113)),
-                                );
-                                if ui.small_button("Reconnect").clicked() {
-                                    self.bootstrap_device_session(None);
-                                    self.analysis.reconnect_now();
                                 }
                             });
                         } else if let Some(ref err) = snap.last_error {

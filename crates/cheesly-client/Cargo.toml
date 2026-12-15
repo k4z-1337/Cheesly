@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 cheesly-core.workspace = true
 cheesly-storage.workspace = true
+cheesly-analysis.workspace = true
 cheesly-updater.workspace = true
 cheesly-ui.workspace = true
 tokio.workspace = true

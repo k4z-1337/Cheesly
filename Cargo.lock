@@ -540,12 +540,14 @@ dependencies = [
 
 [[package]]
 name = "cheesly-analysis"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
+ "cheesly-chess-engine",
  "cheesly-core",
  "cheesly-protocol",
  "chrono",
  "futures-util",
+ "lru",
  "parking_lot",
  "rand 0.8.8",
  "rustls",
@@ -559,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-capture"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -568,12 +570,13 @@ dependencies = [
 
 [[package]]
 name = "cheesly-chess-engine"
-version = "1.2.5"
+version = "1.3.0"
 
 [[package]]
 name = "cheesly-client"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
+ "cheesly-analysis",
  "cheesly-core",
  "cheesly-storage",
  "cheesly-ui",
@@ -589,7 +592,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-core"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "chrono",
  "semver",
@@ -601,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-engine"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "cheesly-core",
  "cheesly-protocol",
@@ -620,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-integration-tests"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -652,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-protocol"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "cheesly-core",
  "chrono",
@@ -664,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-security"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -689,7 +692,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-server"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -720,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-storage"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "cheesly-core",
  "chrono",
@@ -736,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-ui"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "cheesly-analysis",
  "cheesly-capture",
@@ -749,18 +752,16 @@ dependencies = [
  "eframe",
  "egui",
  "parking_lot",
- "reqwest",
  "semver",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
- "uuid",
 ]
 
 [[package]]
 name = "cheesly-updater"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "cheesly-core",
  "cheesly-protocol",
@@ -781,7 +782,7 @@ dependencies = [
 
 [[package]]
 name = "cheesly-vision"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "cheesly-capture",
  "cheesly-core",
@@ -5362,7 +5363,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.2.5"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
