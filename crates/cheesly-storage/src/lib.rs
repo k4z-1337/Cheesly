@@ -1,4 +1,3 @@
-use cheesly_core::ReleaseChannel;
 use chrono::{DateTime, Utc};
 use directories::ProjectDirs;
 use parking_lot::Mutex;
@@ -21,15 +20,23 @@ pub enum StorageError {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserPreferences {
+    #[serde(default = "default_depth")]
     pub default_depth: u8,
+    #[serde(default = "default_multipv")]
     pub default_multipv: u8,
+    #[serde(default = "default_time_limit_ms")]
     pub default_time_limit_ms: u64,
+    #[serde(default)]
     pub infinite_analysis: bool,
+    #[serde(default = "default_capture_fps")]
     pub capture_fps: f32,
+    #[serde(default = "default_true")]
     pub auto_analyze_on_change: bool,
     #[serde(default = "default_true")]
     pub always_on_top: bool,
+    #[serde(default)]
     pub compact_hud_mode: bool,
+    #[serde(default = "default_true")]
     pub show_pv_arrows: bool,
     #[serde(default = "default_true")]
     pub show_board_overlay: bool,
@@ -37,23 +44,30 @@ pub struct UserPreferences {
     pub show_alt_arrows: bool,
     #[serde(default)]
     pub arrow_default_migrated: bool,
+    #[serde(default = "default_true")]
     pub show_wdl: bool,
-    #[serde(default = "default_preferred_engine")]
-    pub preferred_engine: String,
     #[serde(default = "default_engine_threads")]
     pub engine_threads: u8,
     #[serde(default = "default_engine_hash_mb")]
     pub engine_hash_mb: u16,
-    pub release_channel: ReleaseChannel,
-    pub auto_check_updates: bool,
-    pub auto_download_updates: bool,
-    pub install_updates_on_restart: bool,
-    pub require_authenticode: bool,
+    #[serde(default)]
     pub accepted_permitted_use: bool,
 }
 
-fn default_preferred_engine() -> String {
-    "cheesly".to_string()
+fn default_depth() -> u8 {
+    22
+}
+
+fn default_multipv() -> u8 {
+    3
+}
+
+fn default_time_limit_ms() -> u64 {
+    2500
+}
+
+fn default_capture_fps() -> f32 {
+    3.0
 }
 
 pub fn default_engine_threads() -> u8 {
@@ -74,11 +88,11 @@ fn default_true() -> bool {
 impl Default for UserPreferences {
     fn default() -> Self {
         Self {
-            default_depth: 22,
-            default_multipv: 3,
-            default_time_limit_ms: 2500,
+            default_depth: default_depth(),
+            default_multipv: default_multipv(),
+            default_time_limit_ms: default_time_limit_ms(),
             infinite_analysis: false,
-            capture_fps: 3.0,
+            capture_fps: default_capture_fps(),
             auto_analyze_on_change: true,
             always_on_top: true,
             compact_hud_mode: false,
@@ -87,14 +101,8 @@ impl Default for UserPreferences {
             show_alt_arrows: true,
             arrow_default_migrated: true,
             show_wdl: true,
-            preferred_engine: default_preferred_engine(),
             engine_threads: default_engine_threads(),
             engine_hash_mb: default_engine_hash_mb(),
-            release_channel: ReleaseChannel::Stable,
-            auto_check_updates: false,
-            auto_download_updates: false,
-            install_updates_on_restart: true,
-            require_authenticode: false,
             accepted_permitted_use: false,
         }
     }
@@ -123,16 +131,6 @@ impl Default for CustomTheme {
             accent_rgb: [129, 182, 76],
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AuthSession {
-    pub access_token: String,
-    pub user_id: String,
-    pub email: String,
-    pub display_name: String,
-    pub role: String,
-    pub saved_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -166,19 +164,6 @@ pub struct SavedGame {
     pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct UpdateStateRecord {
-    pub last_checked_at: Option<DateTime<Utc>>,
-    pub last_seen_sequence: u64,
-    pub latest_available_version: Option<String>,
-    pub staged_version: Option<String>,
-    pub staged_dir: Option<String>,
-    pub previous_version: Option<String>,
-    pub previous_backup_dir: Option<String>,
-    pub last_error: Option<String>,
-    pub last_rollback_notice: Option<String>,
-}
-
 pub struct LocalStore {
     conn: Mutex<Connection>,
     data_dir: PathBuf,
@@ -186,7 +171,7 @@ pub struct LocalStore {
 
 impl LocalStore {
     pub fn default_data_dir() -> PathBuf {
-        if let Some(proj) = ProjectDirs::from("dev", "k4z", "Cheesly") {
+        if let Some(proj) = ProjectDirs::from("dev", "cheesly", "Cheesly") {
             proj.data_local_dir().to_path_buf()
         } else {
             std::env::current_dir()
@@ -277,12 +262,6 @@ impl LocalStore {
         Ok(())
     }
 
-    fn delete_kv(&self, key: &str) -> Result<(), StorageError> {
-        let conn = self.conn.lock();
-        conn.execute("DELETE FROM kv_store WHERE key = ?1", params![key])?;
-        Ok(())
-    }
-
     pub fn load_preferences(&self) -> Result<UserPreferences, StorageError> {
         Ok(self.get_kv("preferences")?.unwrap_or_default())
     }
@@ -314,26 +293,6 @@ impl LocalStore {
 
     pub fn save_shortcuts(&self, shortcuts: &BTreeMap<String, String>) -> Result<(), StorageError> {
         self.set_kv("shortcuts", shortcuts)
-    }
-
-    pub fn load_auth_session(&self) -> Result<Option<AuthSession>, StorageError> {
-        self.get_kv("auth_session")
-    }
-
-    pub fn save_auth_session(&self, session: &AuthSession) -> Result<(), StorageError> {
-        self.set_kv("auth_session", session)
-    }
-
-    pub fn clear_auth_session(&self) -> Result<(), StorageError> {
-        self.delete_kv("auth_session")
-    }
-
-    pub fn load_update_state(&self) -> Result<UpdateStateRecord, StorageError> {
-        Ok(self.get_kv("update_state")?.unwrap_or_default())
-    }
-
-    pub fn save_update_state(&self, state: &UpdateStateRecord) -> Result<(), StorageError> {
-        self.set_kv("update_state", state)
     }
 
     pub fn save_calibration_profile(
@@ -410,13 +369,14 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn persists_preferences_games_calibration_and_updates() {
+    fn persists_preferences_games_and_calibration_locally() {
         let dir = tempdir().unwrap();
         {
             let store = LocalStore::open_in_dir(dir.path()).unwrap();
             let mut prefs = store.load_preferences().unwrap();
             prefs.default_depth = 26;
-            prefs.release_channel = ReleaseChannel::Beta;
+            prefs.engine_threads = 4;
+            prefs.engine_hash_mb = 256;
             store.save_preferences(&prefs).unwrap();
 
             store
@@ -439,7 +399,8 @@ mod tests {
         let store = LocalStore::open_in_dir(dir.path()).unwrap();
         let prefs = store.load_preferences().unwrap();
         assert_eq!(prefs.default_depth, 26);
-        assert_eq!(prefs.release_channel, ReleaseChannel::Beta);
+        assert_eq!(prefs.engine_threads, 4);
+        assert_eq!(prefs.engine_hash_mb, 256);
         assert_eq!(store.list_games(10).unwrap().len(), 1);
     }
 }

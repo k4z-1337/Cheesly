@@ -6,17 +6,9 @@ license.workspace = true
 
 [dependencies]
 cheesly-core.workspace = true
-cheesly-protocol.workspace = true
 cheesly-chess-engine.workspace = true
-tokio.workspace = true
-futures-util.workspace = true
-tokio-tungstenite.workspace = true
-rustls.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-chrono.workspace = true
 uuid.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
 lru.workspace = true
-rand.workspace = true

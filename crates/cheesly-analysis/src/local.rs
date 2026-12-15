@@ -1,10 +1,9 @@
-use crate::{AnalysisParams, ConnectionState, LiveAnalysisSnapshot};
+use crate::{AnalysisLine, AnalysisParams, ConnectionState, LiveAnalysisSnapshot, WdlScore};
 use cheesly_chess_engine::position::Position;
 use cheesly_chess_engine::search::{run_search, SearchLimits};
 use cheesly_chess_engine::tt::TranspositionTable;
 use cheesly_chess_engine::uci::ENGINE_NAME;
 use cheesly_core::{Board, Color};
-use cheesly_protocol::{AnalysisLine, WdlScore};
 use lru::LruCache;
 use parking_lot::{Condvar, Mutex, RwLock};
 use std::collections::BTreeMap;
@@ -70,7 +69,6 @@ impl LocalAnalysisEngine {
 
         let snapshot = Arc::new(RwLock::new(LiveAnalysisSnapshot {
             connection: ConnectionState::LocalReady { threads, hash_mb },
-            latency_ms: Some(0),
             active_request_id: None,
             active_fen: None,
             active_engine: Some(ENGINE_NAME.to_string()),
@@ -78,7 +76,6 @@ impl LocalAnalysisEngine {
             lines: BTreeMap::new(),
             cached: false,
             last_error: None,
-            server_protocol_version: Some("local-inproc".into()),
         }));
 
         let control = Arc::new((
@@ -616,7 +613,6 @@ mod tests {
                 multipv: 3,
                 time_limit_ms: Some(1500),
                 infinite: false,
-                engine: Some("cheesly".into()),
             },
             true,
         );
@@ -641,7 +637,6 @@ mod tests {
                 multipv: 3,
                 time_limit_ms: Some(400),
                 infinite: false,
-                engine: Some("cheesly".into()),
             },
             true,
         );
@@ -656,7 +651,6 @@ mod tests {
                 multipv: 3,
                 time_limit_ms: Some(1500),
                 infinite: false,
-                engine: Some("cheesly".into()),
             },
             false,
         );
@@ -675,7 +669,6 @@ mod tests {
                 multipv: 3,
                 time_limit_ms: None,
                 infinite: true,
-                engine: Some("cheesly".into()),
             },
             true,
         );
@@ -690,7 +683,6 @@ mod tests {
                 multipv: 3,
                 time_limit_ms: Some(3000),
                 infinite: false,
-                engine: Some("cheesly".into()),
             },
             true,
         );
@@ -709,7 +701,6 @@ mod tests {
                 multipv: 1,
                 time_limit_ms: Some(1500),
                 infinite: false,
-                engine: Some("cheesly".into()),
             },
             true,
         );
@@ -727,7 +718,6 @@ mod tests {
                 multipv: 1,
                 time_limit_ms: Some(500),
                 infinite: false,
-                engine: Some("cheesly".into()),
             },
             true,
         );

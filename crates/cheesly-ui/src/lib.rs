@@ -1,18 +1,12 @@
 use cheesly_analysis::{
-    AnalysisParams, ConnectionState, LiveAnalysisSnapshot, LocalAnalysisEngine,
+    AnalysisLine, AnalysisParams, ConnectionState, LiveAnalysisSnapshot, LocalAnalysisEngine,
+    WdlScore,
 };
 use cheesly_capture::{
     capture_region, get_cursor_pos, ArrowPhase, BoardOverlay, CaptureRect, OverlayArrow,
 };
-use cheesly_core::{
-    Board, ChessMove, Color, PieceKind, PublicClientConfig, ReleaseChannel, Square, APP_NAME,
-    APP_VERSION, TARGET_PLATFORM,
-};
-use cheesly_protocol::{AnalysisLine, SignedUpdateManifest, WdlScore};
-use cheesly_storage::{
-    CalibrationProfile, CustomTheme, LocalStore, UpdateStateRecord, UserPreferences,
-};
-use cheesly_updater::{consume_rollback_notice, UpdateConfig, UpdateManager, UpdateProgress};
+use cheesly_core::{Board, ChessMove, Color, PieceKind, Square, APP_NAME, APP_VERSION};
+use cheesly_storage::{CalibrationProfile, CustomTheme, LocalStore, UserPreferences};
 use cheesly_vision::{
     calibrate_from_starting_board, find_board_across_open_windows, is_still_chessboard,
     BoardRecognizer, OrientationMode, VisionTemplateSet,
@@ -20,8 +14,6 @@ use cheesly_vision::{
 use chrono::Utc;
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use parking_lot::{Mutex, RwLock};
-use semver::Version;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -51,12 +43,9 @@ struct VisionSharedState {
 }
 
 pub struct CheeslyApp {
-    rt: tokio::runtime::Handle,
-    public_config: PublicClientConfig,
     store: Arc<LocalStore>,
     prefs: UserPreferences,
     theme: CustomTheme,
-    update_state: UpdateStateRecord,
 
     // Local in-process Cheesly Engine 4.0 (100% offline, zero remote server required)
     analysis: LocalAnalysisEngine,
@@ -93,21 +82,11 @@ pub struct CheeslyApp {
     history_jump_to_bottom: bool,
     history_unread_count: usize,
 
-    // Automatic updates state
-    update_progress: Arc<RwLock<UpdateProgress>>,
-    latest_manifest: Arc<Mutex<Option<SignedUpdateManifest>>>,
-    pending_apply_on_exit: bool,
-    last_bg_update_check: Instant,
-    rollback_banner: Option<String>,
     toast: Option<(String, Instant)>,
 }
 
 impl CheeslyApp {
-    pub fn new(
-        rt: tokio::runtime::Handle,
-        public_config: PublicClientConfig,
-        store: Arc<LocalStore>,
-    ) -> Self {
+    pub fn new(store: Arc<LocalStore>) -> Self {
         let mut prefs = store.load_preferences().unwrap_or_default();
         let mut prefs_dirty = false;
         if !prefs.accepted_permitted_use {
@@ -125,14 +104,7 @@ impl CheeslyApp {
             let _ = store.save_preferences(&prefs);
         }
         let theme = store.load_theme().unwrap_or_default();
-        let mut update_state = store.load_update_state().unwrap_or_default();
         let calibration_profiles = store.list_calibration_profiles().unwrap_or_default();
-
-        let rollback_banner = consume_rollback_notice(store.data_dir());
-        if let Some(ref notice) = rollback_banner {
-            update_state.last_rollback_notice = Some(notice.clone());
-            let _ = store.save_update_state(&update_state);
-        }
 
         let analysis = LocalAnalysisEngine::start(
             prefs.engine_threads as usize,
@@ -165,13 +137,10 @@ impl CheeslyApp {
             learned_templates_to_save: None,
         }));
 
-        let app = Self {
-            rt,
-            public_config,
+        Self {
             store,
             prefs,
             theme,
-            update_state,
             analysis,
             player_color: Color::White,
             user_picked_color: false,
@@ -197,19 +166,8 @@ impl CheeslyApp {
             history_at_bottom: true,
             history_jump_to_bottom: false,
             history_unread_count: 0,
-            update_progress: Arc::new(RwLock::new(UpdateProgress::Idle)),
-            latest_manifest: Arc::new(Mutex::new(None)),
-            pending_apply_on_exit: false,
-            last_bg_update_check: Instant::now(),
-            rollback_banner,
             toast: None,
-        };
-
-        if app.prefs.auto_check_updates {
-            app.trigger_update_check(app.prefs.auto_download_updates);
         }
-
-        app
     }
 
     fn flip_turn_synced(&mut self) {
@@ -429,7 +387,6 @@ impl CheeslyApp {
             multipv: self.prefs.default_multipv,
             time_limit_ms: Some(self.prefs.default_time_limit_ms),
             infinite: self.prefs.infinite_analysis,
-            engine: Some("cheesly".to_string()),
         };
         self.analysis.request_analysis(params, force);
     }
@@ -479,144 +436,6 @@ impl CheeslyApp {
             updated_at: Utc::now(),
         };
         let _ = self.store.save_calibration_profile(&profile);
-    }
-
-    fn current_update_config(&self) -> UpdateConfig {
-        UpdateConfig {
-            update_base_url: self.public_config.update_base_url.clone(),
-            trusted_keys: self.public_config.trusted_public_keys.clone(),
-            channel: self.prefs.release_channel,
-            platform: TARGET_PLATFORM.to_string(),
-            installed_version: Version::parse(APP_VERSION)
-                .unwrap_or_else(|_| Version::new(1, 0, 0)),
-            data_dir: self.store.data_dir().to_path_buf(),
-            require_https: true,
-            require_authenticode: self.prefs.require_authenticode,
-        }
-    }
-
-    fn trigger_update_check(&self, auto_download: bool) {
-        let cfg = self.current_update_config();
-        let last_seq = self.update_state.last_seen_sequence;
-        let progress = self.update_progress.clone();
-        let latest = self.latest_manifest.clone();
-        let store = self.store.clone();
-        *progress.write() = UpdateProgress::Checking;
-
-        self.rt.spawn(async move {
-            let mgr = match UpdateManager::new(cfg) {
-                Ok(m) => m,
-                Err(e) => {
-                    *progress.write() = UpdateProgress::Error(e.to_string());
-                    return;
-                }
-            };
-            match mgr.check_for_updates(last_seq).await {
-                Ok(Some(signed)) => {
-                    let ver = signed.manifest.version.clone();
-                    let seq = signed.manifest.sequence;
-                    *latest.lock() = Some(signed.clone());
-                    let mut st = store.load_update_state().unwrap_or_default();
-                    st.last_checked_at = Some(Utc::now());
-                    st.latest_available_version = Some(ver.clone());
-                    st.last_seen_sequence = st.last_seen_sequence.max(seq);
-                    st.last_error = None;
-                    let _ = store.save_update_state(&st);
-
-                    if auto_download {
-                        let p_clone = progress.clone();
-                        let v_clone = ver.clone();
-                        match mgr
-                            .download_and_stage(&signed, move |dl, total| {
-                                *p_clone.write() = UpdateProgress::Downloading {
-                                    version: v_clone.clone(),
-                                    downloaded_bytes: dl,
-                                    total_bytes: total,
-                                };
-                            })
-                            .await
-                        {
-                            Ok(staged_dir) => {
-                                st.staged_version = Some(ver.clone());
-                                st.staged_dir = Some(staged_dir.display().to_string());
-                                let _ = store.save_update_state(&st);
-                                *progress.write() = UpdateProgress::StagedReady {
-                                    version: ver,
-                                    staged_dir,
-                                    manifest: signed,
-                                };
-                            }
-                            Err(e) => {
-                                st.last_error = Some(e.to_string());
-                                let _ = store.save_update_state(&st);
-                                *progress.write() = UpdateProgress::Error(e.to_string());
-                            }
-                        }
-                    } else {
-                        *progress.write() = UpdateProgress::Available(signed);
-                    }
-                }
-                Ok(None) => {
-                    let mut st = store.load_update_state().unwrap_or_default();
-                    st.last_checked_at = Some(Utc::now());
-                    st.last_error = None;
-                    let _ = store.save_update_state(&st);
-                    *progress.write() = UpdateProgress::UpToDate;
-                }
-                Err(e) => {
-                    let mut st = store.load_update_state().unwrap_or_default();
-                    st.last_checked_at = Some(Utc::now());
-                    st.last_error = Some(e.to_string());
-                    let _ = store.save_update_state(&st);
-                    *progress.write() = UpdateProgress::Error(e.to_string());
-                }
-            }
-        });
-    }
-
-    fn apply_staged_update_and_restart(&mut self, ctx: &egui::Context) {
-        if self.analysis.snapshot().analyzing {
-            self.set_toast("Stop watching before restarting to update.");
-            return;
-        }
-        let st = self.store.load_update_state().unwrap_or_default();
-        let (Some(staged_dir_str), Some(new_ver)) =
-            (st.staged_dir.clone(), st.staged_version.clone())
-        else {
-            return;
-        };
-        let staged_dir = PathBuf::from(&staged_dir_str);
-        if !UpdateManager::is_staged_valid(&staged_dir) {
-            return;
-        }
-        let Ok(cur_exe) = std::env::current_exe() else {
-            return;
-        };
-        let Some(app_dir) = cur_exe.parent() else {
-            return;
-        };
-        let target_exe_name = cur_exe
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "cheesly.exe".into());
-
-        if let Ok(mgr) = UpdateManager::new(self.current_update_config()) {
-            match mgr.spawn_updater_and_apply(app_dir, &target_exe_name, &staged_dir, &new_ver) {
-                Ok(backup_dir) => {
-                    let mut updated_st = st;
-                    updated_st.previous_version = Some(APP_VERSION.to_string());
-                    updated_st.previous_backup_dir = Some(backup_dir.display().to_string());
-                    let _ = self.store.save_update_state(&updated_st);
-                    self.pending_apply_on_exit = true;
-                    self.capture_running.store(false, Ordering::Relaxed);
-                    self.analysis.shutdown();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-                Err(e) => {
-                    *self.update_progress.write() = UpdateProgress::Error(e.to_string());
-                }
-            }
-        }
     }
 
     fn classify_arrow_phase(&self, top: &AnalysisLine, analyzing: bool) -> ArrowPhase {
@@ -824,15 +643,10 @@ impl CheeslyApp {
         }
     }
 
-    fn render_settings_panel(
-        &mut self,
-        ui: &mut egui::Ui,
-        ctx: &egui::Context,
-        snap: &LiveAnalysisSnapshot,
-    ) {
+    fn render_settings_panel(&mut self, ui: &mut egui::Ui) {
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Settings & Updates").strong());
+            ui.label(RichText::new("Settings").strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Done").clicked() {
                     self.show_settings = false;
@@ -991,132 +805,25 @@ impl CheeslyApp {
         });
 
         ui.separator();
-        let st = self.store.load_update_state().unwrap_or_default();
-        let prog = self.update_progress.read().clone();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("Updates (v{APP_VERSION})")).strong());
-            let mut ch = self.prefs.release_channel;
-            egui::ComboBox::from_id_salt("upd_ch")
-                .width(86.0)
-                .selected_text(ch.as_str())
-                .show_ui(ui, |ui| {
-                    for &c in ReleaseChannel::all() {
-                        ui.selectable_value(&mut ch, c, c.as_str());
-                    }
-                });
-            if ch != self.prefs.release_channel {
-                self.prefs.release_channel = ch;
-                self.save_prefs();
-                self.trigger_update_check(self.prefs.auto_download_updates);
-            }
-            if ui.small_button("Check").clicked() {
-                self.trigger_update_check(true);
-            }
+            ui.label(
+                RichText::new(format!("{APP_NAME} v{APP_VERSION} • Local Engine"))
+                    .small()
+                    .color(Color32::GRAY),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.hyperlink_to(
+                    RichText::new("Releases").small(),
+                    "https://github.com/mclol0/Cheesly/releases",
+                );
+            });
         });
-        if ui
-            .checkbox(
-                &mut self.prefs.auto_check_updates,
-                "Auto-check updates on startup",
-            )
-            .changed()
-        {
-            self.prefs.auto_download_updates = self.prefs.auto_check_updates;
-            self.save_prefs();
-        }
-
-        match &prog {
-            UpdateProgress::Checking => {
-                ui.label(RichText::new("Checking signed manifest...").small());
-            }
-            UpdateProgress::UpToDate => {
-                ui.label(
-                    RichText::new("Up to date.")
-                        .small()
-                        .color(Color32::from_rgb(74, 222, 128)),
-                );
-            }
-            UpdateProgress::Downloading {
-                version,
-                downloaded_bytes,
-                total_bytes,
-            } => {
-                let frac = if *total_bytes > 0 {
-                    (*downloaded_bytes as f32 / *total_bytes as f32).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                ui.add(egui::ProgressBar::new(frac).text(format!("v{version}")));
-            }
-            UpdateProgress::StagedReady { version, .. } => {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("v{version} ready"))
-                            .small()
-                            .color(Color32::from_rgb(74, 222, 128)),
-                    );
-                    if ui
-                        .add_enabled(
-                            !snap.analyzing,
-                            egui::Button::new("Restart & Update").small(),
-                        )
-                        .clicked()
-                    {
-                        self.apply_staged_update_and_restart(ctx);
-                    }
-                });
-            }
-            UpdateProgress::Error(e) => {
-                ui.label(
-                    RichText::new(format!("Error: {e}"))
-                        .small()
-                        .color(Color32::from_rgb(248, 113, 113)),
-                );
-            }
-            _ => {}
-        }
-
-        if let (Some(prev_ver), Some(prev_dir)) = (st.previous_version, st.previous_backup_dir) {
-            let p = PathBuf::from(&prev_dir);
-            if p.is_dir()
-                && ui
-                    .small_button(format!("Rollback to v{prev_ver}"))
-                    .clicked()
-            {
-                if let Ok(cur_exe) = std::env::current_exe() {
-                    if let Some(app_dir) = cur_exe.parent() {
-                        let target_name = cur_exe
-                            .file_name()
-                            .map(|n| n.to_string_lossy().to_string())
-                            .unwrap_or_else(|| "cheesly.exe".into());
-                        if let Ok(mgr) = UpdateManager::new(self.current_update_config()) {
-                            if mgr
-                                .spawn_manual_rollback(app_dir, &target_name, &p, &prev_ver)
-                                .is_ok()
-                            {
-                                self.pending_apply_on_exit = true;
-                                self.capture_running.store(false, Ordering::Relaxed);
-                                self.analysis.shutdown();
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
 impl eframe::App for CheeslyApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Periodic 6-hour automatic update check
-        if self.prefs.auto_check_updates
-            && self.last_bg_update_check.elapsed() >= Duration::from_secs(6 * 3600)
-        {
-            self.last_bg_update_check = Instant::now();
-            self.trigger_update_check(self.prefs.auto_download_updates);
-        }
-
-        // Persist newly auto-calibrated theme templates & sync detected board -> remote Cheesly Engine!
+        // Persist newly auto-calibrated theme templates & sync detected board -> local Cheesly Engine!
         {
             let (gen, new_board, white_bottom, last_mv, to_save) = {
                 let mut vs = self.vision_state.write();
@@ -1233,27 +940,10 @@ impl eframe::App for CheeslyApp {
                 let (dot_col, conn_lbl, conn_tip) = match &snap.connection {
                     ConnectionState::LocalReady { threads, hash_mb } => (
                         Color32::from_rgb(74, 222, 128),
-                        "Local".into(),
+                        "Local",
                         format!(
                             "Local Cheesly Engine 4.0 ({threads}T, {hash_mb} MB hash) — 100% offline"
                         ),
-                    ),
-                    ConnectionState::Connected => (
-                        Color32::from_rgb(74, 222, 128),
-                        snap.latency_ms
-                            .map(|ms| format!("{ms}ms"))
-                            .unwrap_or_else(|| "Live".into()),
-                        "Connected to analysis server".into(),
-                    ),
-                    ConnectionState::Connecting | ConnectionState::Reconnecting { .. } => (
-                        Color32::from_rgb(250, 204, 21),
-                        "Sync".into(),
-                        "Syncing engine...".into(),
-                    ),
-                    ConnectionState::Disconnected(r) | ConnectionState::AuthFailed(r) => (
-                        Color32::from_rgb(248, 113, 113),
-                        "Off".into(),
-                        r.clone(),
                     ),
                 };
                 let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
@@ -1402,40 +1092,8 @@ impl eframe::App for CheeslyApp {
             ui.add_space(2.0);
         });
 
-        // Subtle update-ready / rollback footer ONLY when present
-        let staged_ver = match &*self.update_progress.read() {
-            UpdateProgress::StagedReady { version, .. } => Some(version.clone()),
-            _ => None,
-        };
-        if let Some(ref notice) = self.rollback_banner.clone() {
-            egui::TopBottomPanel::bottom("rb_bar").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(notice).small().color(Color32::YELLOW));
-                    if ui.small_button("OK").clicked() {
-                        self.rollback_banner = None;
-                    }
-                });
-            });
-        } else if let Some(ver) = staged_ver {
-            egui::TopBottomPanel::bottom("upd_ready_bar").show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("Update v{ver} ready"))
-                            .small()
-                            .color(Color32::from_rgb(74, 222, 128)),
-                    );
-                    if ui
-                        .add_enabled(
-                            !snap.analyzing,
-                            egui::Button::new("Restart & Update").small(),
-                        )
-                        .clicked()
-                    {
-                        self.apply_staged_update_and_restart(ctx);
-                    }
-                });
-            });
-        } else if let Some((ref msg, ts)) = self.toast.clone() {
+        // Subtle toast footer ONLY when active
+        if let Some((ref msg, ts)) = self.toast.clone() {
             if ts.elapsed() < Duration::from_secs(4) {
                 egui::TopBottomPanel::bottom("toast_bar").show(ctx, |ui| {
                     ui.label(
@@ -2157,7 +1815,7 @@ impl eframe::App for CheeslyApp {
                 }
 
                 if self.show_settings {
-                    self.render_settings_panel(ui, ctx, &snap);
+                    self.render_settings_panel(ui);
                 }
             });
         });
@@ -2166,31 +1824,6 @@ impl eframe::App for CheeslyApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.stop_watching();
         self.analysis.shutdown();
-
-        if self.prefs.install_updates_on_restart && !self.pending_apply_on_exit {
-            let st = self.store.load_update_state().unwrap_or_default();
-            if let (Some(staged_dir_str), Some(new_ver)) = (st.staged_dir, st.staged_version) {
-                let staged_dir = PathBuf::from(&staged_dir_str);
-                if UpdateManager::is_staged_valid(&staged_dir) {
-                    if let Ok(cur_exe) = std::env::current_exe() {
-                        if let Some(app_dir) = cur_exe.parent() {
-                            let target_name = cur_exe
-                                .file_name()
-                                .map(|n| n.to_string_lossy().to_string())
-                                .unwrap_or_else(|| "cheesly.exe".into());
-                            if let Ok(mgr) = UpdateManager::new(self.current_update_config()) {
-                                let _ = mgr.spawn_updater_and_apply(
-                                    app_dir,
-                                    &target_name,
-                                    &staged_dir,
-                                    &new_ver,
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

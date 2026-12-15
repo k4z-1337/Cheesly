@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and publish (e.g. v1.3.0)"
+        description: "Release tag to build and publish (e.g. v1.3.1)"
         required: true
-        default: "v1.3.0"
+        default: "v1.3.1"
 
 permissions:
   contents: write
@@ -33,11 +33,12 @@ jobs:
       - name: Cache Cargo registry & build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Verify formatting and core local engine tests
+      - name: Verify formatting, Clippy, and full workspace tests
         shell: pwsh
         run: |
           cargo fmt --all -- --check
-          cargo test -p cheesly-core -p cheesly-analysis -p cheesly-storage -p cheesly-ui -p cheesly-capture -p cheesly-vision
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
 
       - name: Build optimized standalone Windows cheesly.exe
         shell: pwsh
@@ -80,7 +81,7 @@ jobs:
           $notesTemplate = @'
           ## Cheesly __TAG__ (Windows x86_64 — 100% Local Standalone)
 
-          Ready-to-run native Windows build with **Cheesly Engine 4.0** built directly inside `cheesly.exe` — no remote server, no account/login, and no internet connection required.
+          Ready-to-run native Windows build with **Cheesly Engine 4.0** compiled directly inside `cheesly.exe` — zero remote server, zero account/login, and zero network dependencies.
 
           ### Quick Start
           1. Download **`cheesly.exe`** (direct executable) or **`__ZIP_NAME__`** (portable archive) below.
@@ -88,7 +89,8 @@ jobs:
           3. Pick **White** or **Black** and click **START** with any chessboard visible in your browser.
 
           ### Highlights
-          - **100% Local In-Process Rust Chess Engine (Cheesly Engine 4.0):** Lazy SMP multithreading, 4-way TT, MultiPV (1-5), native WDL win probabilities, LRU cache, and live **Threads / Hash MB / Depth / Think ms** controls under **Menu**.
+          - **Lean 100% Local Build:** Stripped all legacy remote server, WebSocket, updater, and TLS dependencies for a smaller binary and faster startup.
+          - **In-Process Rust Chess Engine (Cheesly Engine 4.0):** Lazy SMP multithreading, 4-way TT, MultiPV (1-5), native WDL win probabilities, LRU cache, and live **Threads / Hash MB / Depth / Think ms** controls under **Menu**.
           - **Animated Multi-Arrow Overlay:** `#1` Emerald Green (Solar Gold for forced checkmates, Pulsing Cyan while thinking) + playable `#2` Royal Blue and `#3` Lavender-Purple alternates with smart blunder filtering.
           - **Browser-Agnostic Local RAM Vision:** Multi-theme detection (Classic, Neo, Light/Modern), hot mid-match start, Win Chance `%` badge, evaluation bar, and auto-scrolling Move History.
 

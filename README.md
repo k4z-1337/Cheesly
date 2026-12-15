@@ -4,12 +4,12 @@
 
 **100% Local Native Windows Chess Analysis HUD, Browser-Agnostic RAM Vision & In-Process Rust Chess Engine**
 
-![Version](https://img.shields.io/badge/version-1.3.0-4ade80?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.3.1-4ade80?style=flat-square)
 [![Download Latest](https://img.shields.io/github/v/release/mclol0/Cheesly?label=Download%20Windows%20x64&color=22c55e&style=flat-square)](https://github.com/mclol0/Cheesly/releases/latest)
 ![Rust](https://img.shields.io/badge/rust-1.80%2B-f97316?style=flat-square&logo=rust&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x86__64-3b82f6?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-Local%20In--Process%20Rust-8b5cf6?style=flat-square)
-![Offline](https://img.shields.io/badge/network-100%25%20Offline%20Ready-eab308?style=flat-square)
+![Offline](https://img.shields.io/badge/network-100%25%20Offline-eab308?style=flat-square)
 
 </div>
 
@@ -17,13 +17,13 @@
 
 ## Overview
 
-**Cheesly** is a self-contained, **100% local** native Windows chess analysis and study HUD written end-to-end in Rust — no remote server, no account/login, no internet connection, and no external engine binary required:
+**Cheesly** is a self-contained, **100% local** native Windows chess analysis and study HUD written end-to-end in Rust — zero server, zero accounts, zero internet access, and zero external engine binaries:
 
-- **In-Process Local Chess Engine (`Cheesly Engine 4.0`)** — Our custom bitboard Rust chess engine (`crates/cheesly-chess-engine`) compiles directly into `cheesly.exe` and runs locally on a configurable CPU thread pool with a persistent 4-way transposition table, LRU position cache, MultiPV (`1..=5`), native WDL probabilities, and sub-millisecond preemption when the board changes.
+- **In-Process Local Chess Engine (`Cheesly Engine 4.0`)** — Custom bitboard Rust chess engine (`crates/cheesly-chess-engine`) compiled directly into `cheesly.exe` on a configurable CPU thread pool with a persistent 4-way transposition table, LRU position cache, MultiPV (`1..=5`), native WDL probabilities, and instant preemption.
 - **Browser-Agnostic Local RAM Vision** — Visually detects chessboards in **any browser or chess app** strictly in volatile memory (zero browser extensions, zero DOM injection, zero screenshots saved to disk).
-- **Animated Multi-Arrow Overlay & Compact HUD** — Renders click-through (`WDA_EXCLUDEFROMCAPTURE`) layered candidate arrows directly over the board alongside live player Win Chance `%`, evaluation bar, color-coded MultiPV lines, and auto-scrolling Move History.
+- **Animated Multi-Arrow Overlay & Compact HUD** — Click-through (`WDA_EXCLUDEFROMCAPTURE`) layered candidate arrows rendered directly over the board alongside live player Win Chance `%`, evaluation bar, color-coded MultiPV lines, and auto-scrolling Move History.
 
-> **100% Local & Private:** Screen capture, piece classification, legal FEN validation, and engine search all execute locally in RAM on your PC. Zero network calls are made on startup or during analysis.
+> **100% Local & Private:** Screen capture, piece classification, legal FEN validation, and engine search all execute locally in RAM on your PC. Cheesly makes zero network connections.
 
 ---
 
@@ -31,7 +31,7 @@
 
 ### Real-Time Multi-Arrow Overlay & Compact Analysis HUD
 
-![Cheesly v1.3.0 Local Engine Multi-Arrow Overlay and Compact HUD](docs/images/cheesly-demo-live.png)
+![Cheesly Local Engine Multi-Arrow Overlay and Compact HUD](docs/images/cheesly-demo-live.png)
 
 ### Dynamic Visual Arrow States
 
@@ -58,7 +58,6 @@ Cheesly's click-through Win32 layered overlay (`WDA_EXCLUDEFROMCAPTURE`) adapts 
 - **Live Player Win Chance `%` & Eval Bar:** Real-time WDL-backed expected score badge (`Win XX%`) synchronized with a horizontal evaluation bar from your chosen color's perspective.
 - **Color-Coded MultiPV Lines & Auto-Scrolling Move History:** Top `#1 / #2 / #3` lines match the board arrow colors at a glance, paired with a chronological SAN Move History panel featuring auto-scroll and a `v Latest` jump button.
 - **1-Click HUD Controls:** Instant **Arrow**, **Alt**, **Pin** (always-on-top), **White / Black**, **Turn Flip**, and **START / STOP** controls inside a compact dark-mode window.
-- **Local Diagnostics & SQLite Persistence:** Saves preferences, theme calibrations, and custom settings locally in SQLite (`%LOCALAPPDATA%\k4z\Cheesly\data`), with rotating local debug logs under `data\logs\cheesly-debug.log`.
 
 ---
 
@@ -66,7 +65,7 @@ Cheesly's click-through Win32 layered overlay (`WDA_EXCLUDEFROMCAPTURE`) adapts 
 
 ```mermaid
 flowchart LR
-    subgraph Desktop["Cheesly Standalone Windows Client (100% Local, Zero Server Required)"]
+    subgraph Desktop["Cheesly Standalone Windows Client (100% Local, Zero Network Dependencies)"]
         CAP["cheesly-capture<br/>GDI Screen Capture + WDA_EXCLUDEFROMCAPTURE<br/>Animated Multi-Arrow Layered Overlay"]
         VIS["cheesly-vision + cheesly-core<br/>Board Grid, Multi-Theme Classifier<br/>& Legal FEN Validator"]
         HUD["cheesly-ui (eframe/egui)<br/>Compact HUD, Win %, Move History"]
@@ -89,40 +88,31 @@ flowchart LR
 
 ```text
 Cheesly/
-├── Cargo.toml                        # Workspace root (v1.3.0)
-├── .env.example                      # Optional server/release environment template
-├── assets/
-│   └── client_config.json            # Optional public update metadata
+├── Cargo.toml                        # Workspace root (v1.3.1 — 100% local crates)
+├── .github/workflows/release.yml     # Automated Windows x86_64 GitHub Release CI
 ├── crates/
-│   ├── cheesly-core/                 # Legal chess rules, FEN, SAN/UCI, PGN, shared config
-│   ├── cheesly-protocol/             # Shared AnalysisLine, WDL & optional update/API schemas
-│   ├── cheesly-security/             # Ed25519 signing/verification, SHA-256, safe zip extraction
-│   ├── cheesly-storage/              # Local SQLite persistence (preferences, profiles, themes)
+│   ├── cheesly-core/                 # Legal chess rules, FEN, SAN/UCI, PGN
+│   ├── cheesly-chess-engine/         # Custom bitboard Rust chess engine (Cheesly Engine 4.0)
 │   ├── cheesly-capture/              # Windows GDI screen capture + Win32 animated multi-arrow overlay
 │   ├── cheesly-vision/               # Chessboard localization, multi-theme classifier & state tracker
-│   ├── cheesly-chess-engine/         # Custom bitboard Rust chess engine (Cheesly Engine 4.0)
-│   ├── cheesly-analysis/             # LocalAnalysisEngine (in-process) + optional RemoteAnalysisClient
+│   ├── cheesly-storage/              # Local SQLite persistence (preferences, profiles, themes)
+│   ├── cheesly-analysis/             # In-process LocalAnalysisEngine coordinator & LRU cache
 │   ├── cheesly-ui/                   # Native egui HUD, Win Chance %, Move History & Settings
-│   ├── cheesly-client/               # Standalone Windows desktop executable (cheesly.exe)
-│   ├── cheesly-updater/              # Optional Ed25519 signed auto-updater (cheesly-updater.exe)
-│   ├── cheesly-engine/               # Optional server-side UCI worker pool
-│   └── cheesly-server/               # Optional Axum backend for self-hosted release distribution
-├── deployment/                       # Optional Linux systemd/logrotate deployment scripts
+│   └── cheesly-client/               # Standalone Windows desktop executable (cheesly.exe)
 ├── docs/
-│   ├── ARCHITECTURE.md               # Detailed system & security architecture
+│   ├── ARCHITECTURE.md               # System architecture overview
 │   ├── LEGAL_AND_PRIVACY.md          # Privacy & permitted use documentation
 │   └── images/                       # README demonstration visuals
-├── tests/                            # Offline local E2E & real-screenshot regression suite
-└── xtask/                            # Optional release packaging & server ops CLI
+└── tests/                            # Offline local E2E & real-screenshot regression suite
 ```
 
 ---
 
 ## Download (Ready-to-Run Windows Binary)
 
-Grab the prebuilt Windows executable directly from the **[Releases](https://github.com/mclol0/Cheesly/releases/latest)** page — no Rust toolchain, server, or setup required:
+Grab the prebuilt Windows executable directly from the **[Releases](https://github.com/mclol0/Cheesly/releases/latest)** page — no Rust toolchain or setup required:
 
-1. Download **`cheesly.exe`** (or **`Cheesly-v1.3.0-windows-x86_64.zip`**) from [Latest Release](https://github.com/mclol0/Cheesly/releases/latest).
+1. Download **`cheesly.exe`** (or **`Cheesly-v1.3.1-windows-x86_64.zip`**) from [Latest Release](https://github.com/mclol0/Cheesly/releases/latest).
 2. Double-click `cheesly.exe`.
 3. Select **White** or **Black** and press **START** with a chessboard open in any browser.
 
@@ -133,9 +123,8 @@ Grab the prebuilt Windows executable directly from the **[Releases](https://gith
 ### Prerequisites
 - **Rust 1.80+** (`rustup` with `x86_64-pc-windows-msvc` on Windows)
 
-### Build & Run (No Server or `.env` Required)
 ```powershell
-# 1. Run full offline workspace tests (vision, local engine, overlay, storage, UI)
+# 1. Run full offline workspace tests
 cargo test --workspace
 
 # 2. Build optimized standalone Windows executable (cheesly.exe)
