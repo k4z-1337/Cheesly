@@ -1,0 +1,131 @@
+name: Release Windows Binary
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v1.3.0)"
+        required: true
+        default: "v1.3.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release-windows:
+    name: Build & Publish Windows x86_64 Release
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache Cargo registry & build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Verify formatting and core local engine tests
+        shell: pwsh
+        run: |
+          cargo fmt --all -- --check
+          cargo test -p cheesly-core -p cheesly-analysis -p cheesly-storage -p cheesly-ui -p cheesly-capture -p cheesly-vision
+
+      - name: Build optimized standalone Windows cheesly.exe
+        shell: pwsh
+        run: |
+          cargo build --release -p cheesly-client
+
+      - name: Smoke-test compiled cheesly.exe (--headless-verify)
+        shell: pwsh
+        run: |
+          .\target\release\cheesly.exe --headless-verify
+
+      - name: Package portable Windows zip and SHA256SUMS
+        id: pkg
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          $stageDir = Join-Path $PWD "release_stage"
+          $outDir = Join-Path $PWD "release_out"
+          New-Item -ItemType Directory -Force -Path $stageDir, (Join-Path $stageDir "docs"), $outDir | Out-Null
+
+          Copy-Item "target\release\cheesly.exe" (Join-Path $stageDir "cheesly.exe")
+          Copy-Item "README.md" (Join-Path $stageDir "README.md")
+          Copy-Item "docs\LEGAL_AND_PRIVACY.md" (Join-Path $stageDir "docs\LEGAL_AND_PRIVACY.md")
+
+          $zipName = "Cheesly-$tag-windows-x86_64.zip"
+          $zipPath = Join-Path $outDir $zipName
+          $exeOut = Join-Path $outDir "cheesly.exe"
+          Copy-Item "target\release\cheesly.exe" $exeOut
+          Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -Force
+
+          $zipHash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          $exeHash = (Get-FileHash $exeOut -Algorithm SHA256).Hash.ToLower()
+          $sumsPath = Join-Path $outDir "SHA256SUMS.txt"
+          @(
+            "$zipHash  $zipName"
+            "$exeHash  cheesly.exe"
+          ) | Set-Content -Path $sumsPath -Encoding ascii
+
+          $notesPath = Join-Path $outDir "RELEASE_NOTES.md"
+          $notesTemplate = @'
+          ## Cheesly __TAG__ (Windows x86_64 — 100% Local Standalone)
+
+          Ready-to-run native Windows build with **Cheesly Engine 4.0** built directly inside `cheesly.exe` — no remote server, no account/login, and no internet connection required.
+
+          ### Quick Start
+          1. Download **`cheesly.exe`** (direct executable) or **`__ZIP_NAME__`** (portable archive) below.
+          2. Run `cheesly.exe` — zero installation or configuration needed.
+          3. Pick **White** or **Black** and click **START** with any chessboard visible in your browser.
+
+          ### Highlights
+          - **100% Local In-Process Rust Chess Engine (Cheesly Engine 4.0):** Lazy SMP multithreading, 4-way TT, MultiPV (1-5), native WDL win probabilities, LRU cache, and live **Threads / Hash MB / Depth / Think ms** controls under **Menu**.
+          - **Animated Multi-Arrow Overlay:** `#1` Emerald Green (Solar Gold for forced checkmates, Pulsing Cyan while thinking) + playable `#2` Royal Blue and `#3` Lavender-Purple alternates with smart blunder filtering.
+          - **Browser-Agnostic Local RAM Vision:** Multi-theme detection (Classic, Neo, Light/Modern), hot mid-match start, Win Chance `%` badge, evaluation bar, and auto-scrolling Move History.
+
+          ### SHA-256 Checksums
+          ```text
+          __ZIP_HASH__  __ZIP_NAME__
+          __EXE_HASH__  cheesly.exe
+          ```
+          '@
+          $notes = $notesTemplate.
+            Replace('__TAG__', $tag).
+            Replace('__ZIP_NAME__', $zipName).
+            Replace('__ZIP_HASH__', $zipHash).
+            Replace('__EXE_HASH__', $exeHash)
+          Set-Content -Path $notesPath -Value $notes -Encoding utf8
+
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "zip_path=$zipPath" >> $env:GITHUB_OUTPUT
+          echo "exe_path=$exeOut" >> $env:GITHUB_OUTPUT
+          echo "sums_path=$sumsPath" >> $env:GITHUB_OUTPUT
+          echo "notes_path=$notesPath" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.pkg.outputs.tag }}"
+          $zip = "${{ steps.pkg.outputs.zip_path }}"
+          $exe = "${{ steps.pkg.outputs.exe_path }}"
+          $sums = "${{ steps.pkg.outputs.sums_path }}"
+          $notes = "${{ steps.pkg.outputs.notes_path }}"
+
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title "Cheesly $tag (Windows x86_64)" --notes-file $notes --latest
+            gh release upload $tag $zip $exe $sums --clobber
+          } else {
+            gh release create $tag $zip $exe $sums --title "Cheesly $tag (Windows x86_64)" --notes-file $notes --latest
+          }

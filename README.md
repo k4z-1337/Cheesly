@@ -5,6 +5,7 @@
 **100% Local Native Windows Chess Analysis HUD, Browser-Agnostic RAM Vision & In-Process Rust Chess Engine**
 
 ![Version](https://img.shields.io/badge/version-1.3.0-4ade80?style=flat-square)
+[![Download Latest](https://img.shields.io/github/v/release/mclol0/Cheesly?label=Download%20Windows%20x64&color=22c55e&style=flat-square)](https://github.com/mclol0/Cheesly/releases/latest)
 ![Rust](https://img.shields.io/badge/rust-1.80%2B-f97316?style=flat-square&logo=rust&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x86__64-3b82f6?style=flat-square)
 ![Engine](https://img.shields.io/badge/engine-Local%20In--Process%20Rust-8b5cf6?style=flat-square)
@@ -117,7 +118,17 @@ Cheesly/
 
 ---
 
-## Quick Start (Local Windows Build)
+## Download (Ready-to-Run Windows Binary)
+
+Grab the prebuilt Windows executable directly from the **[Releases](https://github.com/mclol0/Cheesly/releases/latest)** page — no Rust toolchain, server, or setup required:
+
+1. Download **`cheesly.exe`** (or **`Cheesly-v1.3.0-windows-x86_64.zip`**) from [Latest Release](https://github.com/mclol0/Cheesly/releases/latest).
+2. Double-click `cheesly.exe`.
+3. Select **White** or **Black** and press **START** with a chessboard open in any browser.
+
+---
+
+## Quick Start (Build from Source)
 
 ### Prerequisites
 - **Rust 1.80+** (`rustup` with `x86_64-pc-windows-msvc` on Windows)
